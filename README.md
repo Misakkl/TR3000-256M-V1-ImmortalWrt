@@ -1,7 +1,7 @@
 # ImmortalWrt for Cudy TR3000 (256MB v1)
 
-[![Build Firmware](https://github.com/USERNAME/REPO/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/USERNAME/REPO/actions/workflows/build-firmware.yml)
-[![Build U-Boot](https://github.com/USERNAME/REPO/actions/workflows/build-uboot.yml/badge.svg)](https://github.com/USERNAME/REPO/actions/workflows/build-uboot.yml)
+[![Build Firmware](https://github.com/Misakkl/TR3000-256M-V1-ImmortalWrt/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/Misakkl/TR3000-256M-V1-ImmortalWrt/actions/workflows/build-firmware.yml)
+[![Build U-Boot](https://github.com/Misakkl/TR3000-256M-V1-ImmortalWrt/actions/workflows/build-uboot.yml/badge.svg)](https://github.com/Misakkl/TR3000-256M-V1-ImmortalWrt/actions/workflows/build-uboot.yml)
 
 为 **Cudy TR3000 (256MB v1)** 定制的 ImmortalWrt 固件与 DHCP U-Boot 自动编译仓库。
 
@@ -19,13 +19,13 @@
 | 项目 | 参数 |
 | --- | --- |
 | SoC | MediaTek MT7981B (Filogic 820，双核 A53 @1.3GHz) |
-| 内存 | 256MB DDR3 |
+| 内存 | 512MB DDR3 |
 | 闪存 | 256MB SPI-NAND |
 | 无线 | MT7976C (Wi-Fi 6, AX3000) |
 | 网口 | 1× 2.5G WAN + 1× 1G LAN |
 | USB | 1× USB 3.0 |
 
-本仓库只针对 **256MB 版本**。128MB 版本请勿刷入。
+本仓库只针对 **256MB 闪存版本**（512MB 内存）。128MB 闪存版本请勿刷入，两者分区布局不同。
 
 ---
 

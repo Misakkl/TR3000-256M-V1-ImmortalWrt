@@ -176,10 +176,47 @@ reboot
 
 ## 默认配置说明
 
-- 主题：**Vantage**（`luci-theme-vantage`），首启动自动设为默认
+- 主题：**Vantage 1.3.0**（`luci-theme-vantage` + `luci-app-vantage` + `luci-app-vantage-traffic`，含中文语言包）
 - 包管理器：**apk**（ImmortalWrt 25.12 默认，非 opkg）
-- 已内置：`luci-app-package-manager`、`luci-app-firewall`、`luci-app-attendedsysupgrade`
-- 已启用：`kmod-usb3`、`kmod-mt7915e`、`kmod-mt7981-firmware`、`mt7981-wo-firmware`、`automount`
+- Web 服务器：`uhttpd` + `uhttpd-mod-ubus`
+- 无线：`wpad-openssl`
+- 共 **366** 个软件包，按实机路由器（kwrt OpenWrt 25.12，288 个包）逐项复刻，缺口用上游等价件替代
+
+### 核心内置
+
+| 类别 | 包 |
+| --- | --- |
+| LuCI 基础 | `luci-app-firewall`、`luci-app-package-manager`、`luci-app-attendedsysupgrade`、`luci-app-cpufreq` |
+| 代理分流 | `luci-app-openclash`（依赖 kmod-tun / kmod-nft-tproxy / kmod-inet-diag / ruby / ruby-yaml / dnsmasq-full 全齐） |
+| 网络加速 | `luci-app-sqm`（kmod-sched-cake + kmod-ifb）、`kmod-tcp-bbr` |
+| 端口映射 | `luci-app-upnp` + `miniupnpd-nftables` |
+| 流量统计 | `luci-app-wifihistory`、`luci-app-nlbwmon`、`luci-app-nlbwmon` 配套 |
+| 应用过滤 | `luci-app-appfilter` + `appfilter` + `kmod-oaf`（**即路由器上 kwrt `luci-app-oaf` 的上游实现**） |
+| 文件管理 | `luci-app-filemanager`、`luci-app-commands`、`luci-app-ttyd`、`luci-app-uhttpd` |
+| 运维 | `luci-app-watchcat`、`luci-app-advanced-reboot`、`zram-swap`、`kmod-mtd-rw`、`coremark` |
+| 存储/工具 | `block-mount`、`automount`、`ubi-utils`、`uboot-envtools`、`openssh-sftp-server`、`btop`、`htop`、`nano` |
+| 设备驱动 | `kmod-usb3`、`kmod-mt7915e`、`kmod-mt7981-firmware`、`mt7981-wo-firmware` |
+
+### 与路由器原环境的差异（有意为之）
+
+| 路由器原包（kwrt 私有） | 本固件替代方案 | 说明 |
+| --- | --- | --- |
+| `luci-app-oaf` | `luci-app-appfilter` + `appfilter` | appfilter 就是 OAF 的上游，功能一致 |
+| `luci-app-advancedplus` | `luci-app-commands` + `luci-app-uhttpd` | ipk 安装/UHTTPD 看门狗拆成 LUCI 原生两个页面 |
+| `luci-app-syscontrol` | `luci-app-advanced-reboot` + `zram-swap` + `luci-app-watchcat` | 重启/释放内存/日志分别有对应 |
+| `luci-app-sysctl` | `procps-ng-sysctl` | 内核参数直接在 SSH 里改 |
+| `luci-app-crontab-wizard` | `luci-mod-system` 自带 `system/crontab` | 系统 → 计划任务，标准界面已有 |
+| `luci-app-footstrap-files` | `luci-app-filemanager` + `luci-app-commands` | 文件编辑 |
+| `luci-app-ap-modem` | `kmod-usb-net-rndis` + `kmod-usb-net-cdc-ncm` + `usb-modeswitch` | 内核层支持 USB 网络共享 |
+| `luci-app-fan` | `kmod-hwmon-pwmfan` | TR3000 无风扇，温控由内核 thermal 处理 |
+| `luci-app-oui` | `luci-app-oui` | 上游同款（厂商图标库） |
+| `luci-app-vantage-traffic` | 上游 vantage 仓库自带 1.3.0 | 已启用 |
+| `luci-lib-fs` / `my-default-settings` | — | kwrt 自建库/默认设置，不替代 |
+
+### 已知差异
+
+- 路由器原用 **opkg**，本固件用 **apk**（ImmortalWrt 25.12 默认）。刷机后原来的 opkg 源配置需改为 apk 源。
+- 路由器原用 nginx + uwsgi 那套 Web 栈，本固件用轻量的 uhttpd。
 
 需要增减软件包：改 `config/256m.config`，或本地 `make menuconfig` 后把 `.config` 覆盖回去。
 

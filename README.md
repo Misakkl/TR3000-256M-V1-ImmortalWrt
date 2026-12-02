@@ -190,7 +190,7 @@ reboot
 | 代理分流 | `luci-app-openclash`（依赖 kmod-tun / kmod-nft-tproxy / kmod-inet-diag / ruby / ruby-yaml / dnsmasq-full 全齐） |
 | 网络加速 | `luci-app-sqm`（kmod-sched-cake + kmod-ifb）、`kmod-tcp-bbr` |
 | 端口映射 | `luci-app-upnp` + `miniupnpd-nftables` |
-| 流量统计 | `luci-app-wifihistory`、`luci-app-nlbwmon`、`luci-app-nlbwmon` 配套 |
+| 流量统计 | `luci-app-wifihistory`、`luci-app-nlbwmon` |
 | 应用过滤 | `luci-app-appfilter` + `appfilter` + `kmod-oaf`（**即路由器上 kwrt `luci-app-oaf` 的上游实现**） |
 | 文件管理 | `luci-app-filemanager`、`luci-app-commands`、`luci-app-ttyd`、`luci-app-uhttpd` |
 | 运维 | `luci-app-watchcat`、`luci-app-advanced-reboot`、`zram-swap`、`kmod-mtd-rw`、`coremark` |

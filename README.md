@@ -293,7 +293,7 @@ apk add luci-app-statistics collectd-mod-thermal collectd-mod-sensors
 - 包管理器：**apk**（ImmortalWrt 25.12 默认，非 opkg）
 - Web 服务器：`uhttpd` + `uhttpd-mod-ubus`
 - 无线：`wpad-openssl`
-- 共 **366** 个软件包，按实机路由器（kwrt OpenWrt 25.12，288 个包）逐项复刻，缺口用上游等价件替代
+- 共 **385** 个软件包（其中 356 个是独立软件包，29 个是包内编译子选项），按实机路由器（kwrt OpenWrt 25.12，288 个包）逐项复刻，缺口用上游等价件替代
 
 ### 核心内置
 
@@ -307,6 +307,7 @@ apk add luci-app-statistics collectd-mod-thermal collectd-mod-sensors
 | 应用过滤 | `luci-app-appfilter` + `appfilter` + `kmod-oaf`（**即路由器上 kwrt `luci-app-oaf` 的上游实现**） |
 | 文件管理 | `luci-app-filemanager`、`luci-app-commands`、`luci-app-ttyd`、`luci-app-uhttpd` |
 | 运维 | `luci-app-watchcat`、`luci-app-advanced-reboot`、`zram-swap`、`kmod-mtd-rw`、`coremark` |
+| 温度监控 | `luci-app-statistics`、`collectd-mod-thermal`、`collectd-mod-sensors`、`lm-sensors`（**无风扇，靠被动散热，需要能看温度**） |
 | 存储/工具 | `block-mount`、`automount`、`ubi-utils`、`uboot-envtools`、`openssh-sftp-server`、`btop`、`htop`、`nano` |
 | 设备驱动 | `kmod-usb3`、`kmod-mt7915e`、`kmod-mt7981-firmware`、`mt7981-wo-firmware` |
 

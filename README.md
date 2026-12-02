@@ -201,6 +201,22 @@ https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_corte
 > `https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT`，与 ImmortalWrt 官方发布版完全一致，
 > **不需要手工改**。要换别的源再往下看。
 
+### 关于签名密钥
+
+固件已内置三个公钥在 `/etc/apk/keys/`：
+
+```
+immortalwrt-25.12.pem
+openwrt-25.12.pem
+public-key.pem
+```
+
+它们同时覆盖 ImmortalWrt 与 OpenWrt 官方仓库的签名，
+所以**正常刷机后 `apk update` 直接能用，不需要手动导密钥**。
+
+如果换用第三方自建仓库后报 `UNTRUSTED signature`，才需要把对方的公钥放进
+`/etc/apk/keys/`（PEM 格式，文件名任意，惯例用 `<仓库名>.pem`）。
+
 ### 常用操作
 
 ```sh

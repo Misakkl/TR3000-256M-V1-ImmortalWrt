@@ -1,0 +1,257 @@
+# ImmortalWrt for Cudy TR3000 (256MB v1)
+
+[![Build Firmware](https://github.com/USERNAME/REPO/actions/workflows/build-firmware.yml/badge.svg)](https://github.com/USERNAME/REPO/actions/workflows/build-firmware.yml)
+[![Build U-Boot](https://github.com/USERNAME/REPO/actions/workflows/build-uboot.yml/badge.svg)](https://github.com/USERNAME/REPO/actions/workflows/build-uboot.yml)
+
+为 **Cudy TR3000 (256MB v1)** 定制的 ImmortalWrt 固件与 DHCP U-Boot 自动编译仓库。
+
+- 固件源码：官方 [immortalwrt/immortalwrt](https://github.com/immortalwrt/immortalwrt) `openwrt-25.12` 分支
+- U-Boot 源码：[weekdaycare/bl-mt798x-dhcpd](https://github.com/weekdaycare/bl-mt798x-dhcpd)（带 DHCP + Web 恢复界面）
+- 默认主题：[anothaDev/luci-theme-vantage](https://github.com/anothaDev/luci-theme-vantage)
+
+> 参考项目：[weekdaycare/immortalwrt-mt7981-cudy-tr3000](https://github.com/weekdaycare/immortalwrt-mt7981-cudy-tr3000)
+> 区别：本项目用官方 ImmortalWrt 源码（官方 25.12 已原生支持 TR3000 全系），无需第三方 fork。
+
+---
+
+## 硬件参数
+
+| 项目 | 参数 |
+| --- | --- |
+| SoC | MediaTek MT7981B (Filogic 820，双核 A53 @1.3GHz) |
+| 内存 | 256MB DDR3 |
+| 闪存 | 256MB SPI-NAND |
+| 无线 | MT7976C (Wi-Fi 6, AX3000) |
+| 网口 | 1× 2.5G WAN + 1× 1G LAN |
+| USB | 1× USB 3.0 |
+
+本仓库只针对 **256MB 版本**。128MB 版本请勿刷入。
+
+---
+
+## 目录结构
+
+```
+.
+├── .github/workflows/
+│   ├── build-firmware.yml    # 固件编译（手动触发 / API 触发）
+│   └── build-uboot.yml       # DHCP U-Boot 编译
+├── config/
+│   └── 256m.config           # 固件配置（由 make menuconfig 生成）
+├── diy-part1.sh              # feeds update 之前执行：加第三方包
+├── diy-part2.sh              # defconfig 之前执行：源码微调
+├── feeds.conf.default        # feed 源（可选覆盖）
+├── package/                  # 本地私有包（可选）
+├── LICENSE
+└── README.md
+```
+
+---
+
+## 使用方式
+
+### 1. Fork / Clone 本仓库
+
+```bash
+git clone https://github.com/<你的用户名>/<仓库名>.git
+cd <仓库名>
+```
+
+### 2. 修改 README 里的 badge 用户名
+
+把 `README.md` 顶部两处 `USERNAME/REPO` 换成你自己的。
+
+### 3. 编译固件
+
+到 GitHub 仓库页面 → **Actions** → 左侧 **Build Cudy TR3000 256MB Firmware** → **Run workflow**：
+
+| 输入 | 说明 |
+| --- | --- |
+| `repo` | 源码地址，默认官方 immortalwrt |
+| `branch` | 分支，默认 `openwrt-25.12` |
+| `commit` | 指定 commit，留空用最新 |
+| `release` | 编译完是否发 Release，默认 `true` |
+| `prerelease` | 是否标为预发布 |
+
+首次编译约 3~5 小时（GitHub 免费 runner 2 核），后续有 ccache 缓存会快很多。
+产物在 Release 里，文件名形如：
+
+```
+immortalwrt-25.12.x-mediatek-filogic-20261202-cudy_tr3000-256mb-v1-squashfs-sysupgrade.bin
+```
+
+### 4. 编译 DHCP U-Boot
+
+**Actions** → **Build DHCP U-Boot (mt7981)** → **Run workflow**，默认参数即可。
+产物：
+
+```
+fip-mt7981_cudy_tr3000-v1-256mb_2025-Yuzhii-dhcpd-fixed-parts_md5-xxxxxxxx.bin
+bl2-mt7981_cudy_tr3000-v1-256mb_2025_md5-xxxxxxxx.bin
+```
+
+### 5. 本地编译（可选）
+
+```bash
+sudo apt update
+sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+  build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar \
+  flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool \
+  lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+  libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+  libtool libyaml-dev lld llvm lrzsz msmtp nano ninja-build p7zip p7zip-full patch \
+  pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+  qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+  upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+git clone https://github.com/immortalwrt/immortalwrt -b openwrt-25.12 --single-branch
+cd immortalwrt
+
+# 把本仓库的脚本和配置拷进去
+cp ../<仓库名>/diy-part1.sh .
+cp ../<仓库名>/diy-part2.sh .
+cp ../<仓库名>/feeds.conf.default .
+./diy-part1.sh
+./scripts/feeds update -a && ./scripts/feeds install -a
+./diy-part2.sh
+
+cp ../<仓库名>/config/256m.config .config
+make defconfig
+make download -j$(nproc)
+make -j$(nproc) CC="ccache gcc" CXX="ccache g++"
+```
+
+> 内存 <8GB 的机器建议 `-j2` 或加 swap，否则容易 OOM。
+
+编译 U-Boot：
+
+```bash
+sudo apt install -y build-essential bison flex device-tree-compiler \
+  gcc-aarch64-linux-gnu libssl-dev dos2unix qemu-user-static python3 python-is-python3
+
+git clone --depth 1 https://github.com/weekdaycare/bl-mt798x-dhcpd
+cd bl-mt798x-dhcpd
+SOC=mt7981 BOARD=cudy_tr3000-v1-256mb VERSION=2025 MULTI_LAYOUT=0 ./build.sh
+ls output/
+```
+
+---
+
+## 刷机步骤
+
+> ⚠️ **刷机有风险，操作前请务必备份原厂固件（尤其 Factory 分区里的无线校准数据）。**
+
+### 前置：从原厂固件刷入
+
+Cudy TR3000 原厂固件需要先解锁才能刷 OpenWrt 系固件。任选其一：
+
+1. **官方中间固件法**：先刷 Cudy 官网提供的 OpenWrt 过渡固件（`TR3000-...-openwrt-...bin`），再刷本项目固件。
+2. **U-Boot 法**：拆机接串口，按 MediaTek BootROM 流程刷入 DHCP U-Boot（见下）。
+
+### 刷 DHCP U-Boot
+
+拿到 Release 里的 `fip-*.bin`：
+
+```bash
+# 方法 A：已有 OpenWrt/ImmortalWrt 系统，SSH 进入后
+scp fip-mt7981_cudy_tr3000-v1-256mb_*.bin root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+mtd write /tmp/fip-*.bin FIP     # 或写到 fip 对应分区
+reboot
+```
+
+> 部分机型需要用 `mtd write` 写整个 bootloader 区域，具体分区名以 `cat /proc/mtd` 为准。
+
+刷好后断电，**按住 reset 键上电**，指示灯快闪后松开，网线接 LAN 口，
+浏览器打开 **http://192.168.1.1** 进入 U-Boot Web 恢复界面。
+电脑网卡设为 DHCP 或静态 `192.168.1.2/24`。
+
+### 刷固件
+
+在 U-Boot Web 界面 → **Upload** → 选择 `*squashfs-sysupgrade.bin` → 等待约 2 分钟自动重启。
+
+默认管理地址：**http://192.168.1.1**，首次登录无密码。
+
+---
+
+## 默认配置说明
+
+- 主题：**Vantage**（`luci-theme-vantage`），首启动自动设为默认
+- 包管理器：**apk**（ImmortalWrt 25.12 默认，非 opkg）
+- 已内置：`luci-app-package-manager`、`luci-app-firewall`、`luci-app-attendedsysupgrade`
+- 已启用：`kmod-usb3`、`kmod-mt7915e`、`kmod-mt7981-firmware`、`mt7981-wo-firmware`、`automount`
+
+需要增减软件包：改 `config/256m.config`，或本地 `make menuconfig` 后把 `.config` 覆盖回去。
+
+---
+
+## U-Boot 参数说明
+
+`build-uboot.yml` 里用的是这条命令：
+
+```bash
+SOC=mt7981 BOARD=cudy_tr3000-v1-256mb VERSION=2025 MULTI_LAYOUT=0 ./build.sh
+```
+
+| 参数 | 含义 |
+| --- | --- |
+| `SOC` | `mt7981` |
+| `BOARD` | `cudy_tr3000-v1-256mb`（256MB 单分区布局） |
+| `VERSION` | `2025` → ATF/U-Boot 20250711 |
+| `MULTI_LAYOUT` | `0` = 单分区；`1` = 多布局（128MB 用） |
+| `FIXED_MTDPARTS` | 默认 `1`，固定分区表 |
+
+分区表（`mt7981_cudy_tr3000-v1-256mb_defconfig` 内）：
+
+```
+nmbm0:1024k(bl2),512k(u-boot-env),2048k(Factory),256k(bdinfo),2048k(fip),-(ubi)
+```
+
+U-Boot 默认 IP：`192.168.1.1`，TFTP 服务器 `192.168.1.2`。
+
+---
+
+## 常见问题
+
+**Q: 编译时 Rust 报错 / 下载 LLVM 卡住？**
+`diy-part2.sh` 已把 `llvm.download-ci-llvm` 改成 `false`。若仍失败，在 `config/256m.config` 里关掉所有 rust 包。
+
+**Q: `tools/llvm-bpf` 编译卡住好几个小时？**
+这是 25.12 的坑：`toolchain/Config.in:328` 的 `HAS_PREBUILT_LLVM_TOOLCHAIN` 靠检测源码树根目录的
+`llvm-bpf/.llvm-version` 是否存在来判断，没有这个文件就会从源码编译整个 LLVM 21（4185 个 CMake 目标）。
+workflow 里已内置「🧠 预装 llvm-bpf」步骤自动下载官方预编译包并建软链，正常不会踩到。
+本地编译可手动执行：
+
+```bash
+curl -fL -o /tmp/llvm-bpf.tar.zst \
+  https://downloads.immortalwrt.org/releases/25.12.2/targets/mediatek/filogic/llvm-bpf-21.1.6.Linux-x86_64.tar.zst
+mkdir -p staging_dir/host
+tar --zstd -xf /tmp/llvm-bpf.tar.zst -C staging_dir/host/
+ln -sfn staging_dir/host/llvm-bpf llvm-bpf
+```
+
+**Q: `recursive dependency detected! symbol PACKAGE_openappid depends on PACKAGE_openappid`？**
+无害警告，来自上游 openappid 包，`make defconfig` 仍会正常生成 `.config`。
+
+**Q: 编译 OOM？**
+GitHub runner 只有 7GB 内存，本项目已用 `-j$(nproc)` + ccache；本地编译建议加 swap 或降 `-j`。
+
+**Q: 25.12 是 apk 还是 opkg？**
+默认 **apk**（`CONFIG_USE_APK=y`）。想用 opkg 需在 `.config` 里关掉 `CONFIG_USE_APK`。
+
+**Q: 128MB 版本能刷吗？**
+**不能。** 本配置 `IMAGE_SIZE=235520k`，128MB 机型会直接刷砖。
+
+---
+
+## 致谢
+
+- [ImmortalWrt](https://github.com/immortalwrt/immortalwrt)
+- [weekdaycare/bl-mt798x-dhcpd](https://github.com/weekdaycare/bl-mt798x-dhcpd) — DHCP U-Boot
+- [weekdaycare/immortalwrt-mt7981-cudy-tr3000](https://github.com/weekdaycare/immortalwrt-mt7981-cudy-tr3000) — 本项目结构参考
+- [anothaDev/luci-theme-vantage](https://github.com/anothaDev/luci-theme-vantage) — 默认主题
+- [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) — CI 模板来源
+
+## License
+
+[MIT](LICENSE)

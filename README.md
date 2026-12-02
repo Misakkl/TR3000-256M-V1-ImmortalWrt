@@ -174,6 +174,119 @@ reboot
 
 ---
 
+## 软件源配置（apk）
+
+ImmortalWrt 25.12 使用 **apk** 而不是 opkg，源配置文件在设备上：
+
+```
+/etc/apk/repositories.d/distfeeds.list     # 官方源，由固件构建时生成
+/etc/apk/repositories.d/customfeeds.list   # 用户自定义源，默认为空
+/etc/apk/keys/                             # 仓库签名公钥
+```
+
+### 固件内置的默认源
+
+构建时由 `feeds.conf.default` 的 feed 列表 + `VERSION_REPO` 自动生成，本固件的内容是：
+
+```
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/targets/mediatek/filogic/packages/packages.adb
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/base/packages.adb
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/luci/packages.adb
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/packages/packages.adb
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/routing/packages.adb
+https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/telephony/packages.adb
+```
+
+> `CONFIG_VERSIONOPT` 未启用时，`VERSION_REPO` 默认就是
+> `https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT`，与 ImmortalWrt 官方发布版完全一致，
+> **不需要手工改**。要换别的源再往下看。
+
+### 常用操作
+
+```sh
+apk update                    # 刷新索引
+apk add <包名>                 # 安装
+apk del <包名>                 # 卸载
+apk upgrade                   # 升级全部
+apk search <关键词>            # 搜索
+apk info -L <包名>             # 查看包内文件
+```
+
+### 换国内镜像（可选）
+
+官方源在国内偏慢。**南京大学镜像**实测内容与官方完全一致（`packages.adb` 的 sha256 相同），速度快约 **30 倍**：
+
+```sh
+cp /etc/apk/repositories.d/distfeeds.list /etc/apk/repositories.d/distfeeds.list.bak
+sed -i 's|https://downloads.immortalwrt.org|https://mirror.nju.edu.cn/immortalwrt|g' \
+    /etc/apk/repositories.d/distfeeds.list
+apk update
+```
+
+改完后的内容：
+
+```
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/targets/mediatek/filogic/packages/packages.adb
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/base/packages.adb
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/luci/packages.adb
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/packages/packages.adb
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/routing/packages.adb
+https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_cortex-a53/telephony/packages.adb
+```
+
+实测速度（801 KB 的 `packages.adb`，同一台机器同一时段）：
+
+| 源 | 耗时 | 速度 |
+| --- | --- | --- |
+| `downloads.immortalwrt.org` | 10.85 s | 73.9 KB/s |
+| `mirror.nju.edu.cn` | 0.33 s | 2.4 MB/s |
+
+> 清华、中科大**没有** ImmortalWrt 镜像（返回 404），别用。
+> 从原厂固件或其他发行版迁移过来，先清掉旧的 opkg 配置：`rm -rf /etc/opkg /etc/opkg.conf`。
+
+### 注意：feed 里没有 video
+
+ImmortalWrt 官方的 `video` feed 在上游 `downloads.immortalwrt.org` 上**已经不存在**
+（`packages/aarch64_cortex-a53/video/packages.adb` 返回 404），所以本仓库的
+`feeds.conf.default` 里**不含 video feed**。本固件也没有选中任何来自 video 的包，
+不影响使用；如果以后要加视频类软件，需要自己从源码编。
+
+---
+
+## 温度与散热
+
+TR3000 **没有风扇**，靠外壳被动散热。固件已内置内核温控支持
+（`kmod-hwmon-core`、`kmod-thermal`），刷完可以直接读温度：
+
+```sh
+# 各温区的当前温度（单位：毫摄氏度）
+for z in /sys/class/thermal/thermal_zone*; do
+  echo "$(cat $z/type): $(($(cat $z/temp) / 1000)) °C"
+done
+
+# 也可以用 sensors（需装 lm-sensors 的 openwrt 版）
+apk add lm-sensors && sensors
+```
+
+日常参考：
+
+| 温度 | 状态 |
+| --- | --- |
+| < 60 °C | 正常 |
+| 60 ~ 75 °C | 负载偏高，属正常范围 |
+| > 80 °C | 需要注意散热（垫高、避免密闭） |
+
+需要历史曲线和网页图表，可自行加装：
+
+```sh
+apk add luci-app-statistics collectd-mod-thermal collectd-mod-sensors
+```
+
+> 本固件默认**不包含** `luci-app-fan` / `kmod-hwmon-pwmfan` / `fan2go`——
+> 机器没有风扇，这些包没有意义。
+
+---
+
 ## 默认配置说明
 
 - 主题：**Vantage 1.3.0**（`luci-theme-vantage` + `luci-app-vantage` + `luci-app-vantage-traffic`，含中文语言包）

@@ -25,7 +25,7 @@ if [ ! -d "package/luci-theme-vantage" ]; then
 	cp -r /tmp/vantage-src/luci-app-vantage package/
 	# 下面两个是可选附加组件，需要时取消注释
 	# cp -r /tmp/vantage-src/luci-app-vantage-aps package/
-	# cp -r /tmp/vantage-src/luci-app-vantage-traffic package/
+	cp -r /tmp/vantage-src/luci-app-vantage-traffic package/
 	rm -rf /tmp/vantage-src
 fi
 

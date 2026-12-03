@@ -28,7 +28,7 @@ env:
   WRT_REPO: ${{ github.event.inputs.uboot_repo || 'https://github.com/weekdaycare/bl-mt798x-dhcpd' }}
   WRT_BRANCH: ${{ github.event.inputs.uboot_branch || 'master' }}
   UPLOAD_RELEASE: ${{ github.event.inputs.release || 'true' }}
-  TZ: UTC-8
+  TZ: Asia/Shanghai
 
 jobs:
   build:

@@ -140,6 +140,37 @@ jobs:
         run: |
           cd /workdir/openwrt
           make defconfig
+
+          # ---- 默认 LAN 地址校验（defconfig 之后，看真实生效值）----
+          # 官方机制要求 IMAGEOPT/PREINITOPT 打开；否则这两个符号的 prompt
+          # 不可见，defconfig 会把它们重置成默认的 192.168.1.1。
+          KCFG_OK=1
+          grep -qxF 'CONFIG_TARGET_PREINIT_IP="10.10.14.1"' .config || KCFG_OK=0
+          grep -qxF "CONFIG_TARGET_DEFAULT_LAN_IP_FROM_PREINIT=y" .config || KCFG_OK=0
+
+          # 兜底机制：uci-defaults 脚本
+          F=files/etc/uci-defaults/99-set-default-lan-ip
+          UCI_OK=1
+          [ -f "$F" ] || UCI_OK=0
+          [ -x "$F" ] || UCI_OK=0
+          if [ -f "$F" ] && grep -q $'\r' "$F"; then UCI_OK=0; fi
+          if [ -f "$F" ]; then
+            grep -q 'NEW_IP="10.10.14.1"' "$F" || UCI_OK=0
+          fi
+
+          echo "官方 Kconfig 机制: $([ $KCFG_OK = 1 ] && echo 生效 || echo 未生效)"
+          echo "uci-defaults 兜底 : $([ $UCI_OK = 1 ] && echo 就位 || echo 缺失)"
+          grep -E "^CONFIG_(IMAGEOPT|PREINITOPT|TARGET_DEFAULT_LAN_IP_FROM_PREINIT|TARGET_PREINIT_IP|TARGET_PREINIT_BROADCAST)" .config || true
+
+          if [ $KCFG_OK = 0 ] && [ $UCI_OK = 0 ]; then
+            echo "::error::两种机制都失效，默认地址不会是 10.10.14.1，中止编译"
+            exit 1
+          fi
+          if [ $KCFG_OK = 0 ]; then
+            echo "::warning::官方 Kconfig 机制未生效（IMAGEOPT/PREINITOPT 未定义或未启用），依靠 uci-defaults 兜底"
+          fi
+          echo "OK: 默认 LAN 地址 = 10.10.14.1"
+
           # 校验目标确实被选中，否则说明设备名写错了
           grep -q '^CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3000-256mb-v1=y' .config \
             || { echo "::error::目标设备 cudy_tr3000-256mb-v1 未选中，检查 config/256m.config"; exit 1; }
@@ -182,9 +213,13 @@ jobs:
           - **U-Boot**: DHCP 版见 [Uboot Release](https://github.com/${{ github.repository }}/releases)
 
           ### 刷机说明
-          1. 先刷 DHCP U-Boot（\`fip-*.bin\` 写到 0x0，\`bl2-*.bin\` 一般已包含在 fip 内，具体见仓库 README）
-          2. 断电按住 reset 上电进入 U-Boot Web UI（默认 192.168.1.1）
+          1. 先刷 BL2，再刷 FIP（两个都要刷，顺序不能反）
+             \`bl2-*.bin\` → 分区 \`BL2\`（偏移 0x0，1MB）
+             \`fip-*.bin\` → 分区 \`FIP\`（偏移 0x3c0000，2MB）
+             已有 OpenWrt/ImmortalWrt 系统时：\`mtd write bl2-*.bin BL2 && mtd write fip-*.bin FIP\`
+          2. 断电按住 reset 上电进入 U-Boot Web UI（地址 192.168.1.1，这是 bootloader 自己的地址，与固件无关）
           3. 上传 \`*squashfs-sysupgrade.bin\` 刷入
+          4. 刷完后固件的管理地址是 \`http://10.10.14.1\`
 
           > 刷机有风险，请先备份原厂分区。
           EOF

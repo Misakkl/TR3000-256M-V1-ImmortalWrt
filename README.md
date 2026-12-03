@@ -29,6 +29,64 @@
 
 ---
 
+## 默认地址
+
+刷完固件后，路由器的管理地址是：
+
+| 用途 | 地址 |
+| --- | --- |
+| LuCI 管理界面 | **http://10.10.14.1** |
+| SSH | `ssh root@10.10.14.1` |
+| DHCP 池 | `10.10.14.100` ~ `10.10.14.249` |
+
+出厂默认是 `192.168.1.1`。本固件用**官方 Kconfig 机制**改成 `10.10.14.1`，
+`config/256m.config` 里这四行是关键：
+
+```
+CONFIG_IMAGEOPT=y
+CONFIG_PREINITOPT=y
+CONFIG_TARGET_DEFAULT_LAN_IP_FROM_PREINIT=y
+CONFIG_TARGET_PREINIT_IP="10.10.14.1"
+CONFIG_TARGET_PREINIT_BROADCAST="10.10.14.255"
+```
+
+工作方式：启用 `TARGET_DEFAULT_LAN_IP_FROM_PREINIT` 后，
+`package/base-files/Makefile:96` 会生成 `/etc/board.d/99-lan-ip`，
+首次启动时把 `10.10.14.1` 直接写进 `board.json` 的 `network.lan.ipaddr`，
+`/bin/config_generate` 照着 board.json 生成 `/etc/config/network`。
+**不是刷完再改，而是一生成就是对的。**
+
+> 前两行（`IMAGEOPT` / `PREINITOPT`）是菜单可见性开关，本身不改变镜像内容，
+> 只是让后面两项能在 menuconfig 里看到。你这台机器原有的 preinit 各项都是显式值，不受影响。
+
+另外 `files/etc/uci-defaults/99-set-default-lan-ip` 作为**兜底**保留：
+万一哪天 board.d 机制失效，它会在首次启动时再检查一次。它只在自己是
+出厂默认值（`192.168.1.1` 或空）时才改，所以你在 LuCI 里手动改过地址后，
+重刷固件不会被覆盖回去。
+
+三层保障：
+
+1. **board.d/99-lan-ip**（官方机制，正常生效）
+2. **uci-defaults 兜底**（前者万一失效时补救）
+3. **编译期校验**：`build-firmware.yml` 在 `make defconfig` **之后**检查
+   `.config` 里 `CONFIG_TARGET_PREINIT_IP` 是否真的还是 `"10.10.14.1"`。
+   这一步很关键——`IMAGEOPT` / `PREINITOPT` 若没生效，这两个符号的 prompt 不可见，
+   `defconfig` 会把它们静默重置回 `192.168.1.1`；只在前者之前 grep 是查不出来的。
+   两种机制都失效时直接中止编译，不会让你刷完才发现地址没变。
+
+> 为什么 `IMAGEOPT` 必须显式打开：它由 `scripts/package-metadata.pl:353` 动态生成，
+> 内容是 `menuconfig IMAGEOPT` + `default n`，且**没有任何前置依赖**。
+> 它默认关闭，而 `TARGET_DEFAULT_LAN_IP_FROM_PREINIT` 的 prompt 写的是
+> `if IMAGEOPT`——所以不显式打开 `IMAGEOPT`，后面那几个选项在 menuconfig 里根本看不见。
+
+> **U-Boot 的 192.168.1.1 是另一回事。** 那个地址是 bootloader 自己起的，
+> 只在按住 reset 上电进恢复界面时存在，刷完固件进系统后就不存在了。
+
+DHCP 池不用单独配：`/etc/config/dhcp` 里只有 `start=100 / limit=150`，
+dnsmasq 启动时用 `ipcalc` 按 LAN 网段自动算出 `10.10.14.100-249`。
+
+---
+
 ## 目录结构
 
 ```
@@ -38,7 +96,10 @@
 │   └── build-uboot.yml       # DHCP U-Boot 编译
 ├── config/
 │   └── 256m.config           # 固件配置（由 make menuconfig 生成）
-├── diy-part1.sh              # feeds update 之前执行：加第三方包
+├── files/                    # 自定义 overlay（会被覆盖进固件 rootfs）
+│   └── etc/uci-defaults/
+│       └── 99-set-default-lan-ip   # 把默认 LAN 地址改成 10.10.14.1
+├── diy-part1.sh              # feeds update 之前执行：加第三方包 + 装 files/
 ├── diy-part2.sh              # defconfig 之前执行：源码微调
 ├── feeds.conf.default        # feed 源（可选覆盖）
 ├── package/                  # 本地私有包（可选）
@@ -77,7 +138,7 @@ cd <仓库名>
 产物在 Release 里，文件名形如：
 
 ```
-immortalwrt-25.12.x-mediatek-filogic-20261202-cudy_tr3000-256mb-v1-squashfs-sysupgrade.bin
+immortalwrt-mediatek-filogic-20261202-cudy_tr3000-256mb-v1-squashfs-sysupgrade.bin
 ```
 
 ### 4. 编译 DHCP U-Boot
@@ -154,9 +215,11 @@ Cudy TR3000 原厂固件需要先解锁才能刷 OpenWrt 系固件。任选其�
 
 ```bash
 # 方法 A：已有 OpenWrt/ImmortalWrt 系统，SSH 进入后
-scp fip-mt7981_cudy_tr3000-v1-256mb_*.bin root@192.168.1.1:/tmp/
+scp bl2-mt7981_cudy_tr3000-v1-256mb_*.bin fip-mt7981_cudy_tr3000-v1-256mb_*.bin root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
-mtd write /tmp/fip-*.bin FIP     # 或写到 fip 对应分区
+cat /proc/mtd                    # 先确认分区名，应为 BL2 和 FIP
+mtd write /tmp/bl2-*.bin BL2     # BL2  @ 0x0      (1MB)
+mtd write /tmp/fip-*.bin FIP     # FIP  @ 0x3c0000 (2MB)
 reboot
 ```
 
@@ -170,7 +233,11 @@ reboot
 
 在 U-Boot Web 界面 → **Upload** → 选择 `*squashfs-sysupgrade.bin` → 等待约 2 分钟自动重启。
 
-默认管理地址：**http://192.168.1.1**，首次登录无密码。
+默认管理地址：**http://10.10.14.1**，首次登录无密码。
+
+> U-Boot Web 恢复界面的 **192.168.1.1** 是 bootloader 自己起的地址，和固件无关；
+> 刷完固件后那个地址就不存在了，访问路由器要用 **10.10.14.1**。
+> DHCP 池按新网段自动算成 `10.10.14.100-249`，客户端重新拿一次 IP 即可。
 
 ---
 
@@ -203,12 +270,11 @@ https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT/packages/aarch64_corte
 
 ### 关于签名密钥
 
-固件已内置三个公钥在 `/etc/apk/keys/`：
+固件已内置两个公钥在 `/etc/apk/keys/`（由 `openwrt-keyring` 包安装）：
 
 ```
 immortalwrt-25.12.pem
 openwrt-25.12.pem
-public-key.pem
 ```
 
 它们同时覆盖 ImmortalWrt 与 OpenWrt 官方仓库的签名，
@@ -257,7 +323,17 @@ https://mirror.nju.edu.cn/immortalwrt/releases/25.12-SNAPSHOT/packages/aarch64_c
 | `downloads.immortalwrt.org` | 10.85 s | 73.9 KB/s |
 | `mirror.nju.edu.cn` | 0.33 s | 2.4 MB/s |
 
-> 清华、中科大**没有** ImmortalWrt 镜像（返回 404），别用。
+> **镜像可用性（2026-12 实测）**
+>
+> | 镜像 | 状态 |
+> | --- | --- |
+> | `mirror.nju.edu.cn/immortalwrt` | 可用，`packages.adb` 与官方 sha256 完全一致 |
+> | `mirrors.ustc.edu.cn/immortalwrt` | 可用，但**只有 25.12.0/1/2，没有 `25.12-SNAPSHOT` 目录** |
+> | 清华 / 北外 | 403，限制非常用 UA，别用 |
+>
+> 南大镜像对新 UA 会回一个 `Set-Cookie: bcheck=true` 的 302 自跳转，
+> 用浏览器或 `curl -L -c/-b` 带 cookie 才正常；裸 `wget` 可能陷入重定向循环。
+>
 > 从原厂固件或其他发行版迁移过来，先清掉旧的 opkg 配置：`rm -rf /etc/opkg /etc/opkg.conf`。
 
 ### 注意：feed 里没有 video
@@ -315,7 +391,7 @@ apk add luci-app-statistics collectd-mod-thermal collectd-mod-sensors
 
 | 类别 | 包 |
 | --- | --- |
-| LuCI 基础 | `luci-app-firewall`、`luci-app-package-manager`、`luci-app-attendedsysupgrade`、`luci-app-cpufreq` |
+| LuCI 基础 | `luci-app-firewall`、`luci-app-package-manager`、`luci-app-cpufreq` |
 | 代理分流 | `luci-app-openclash`（依赖 kmod-tun / kmod-nft-tproxy / kmod-inet-diag / ruby / ruby-yaml / dnsmasq-full 全齐） |
 | 网络加速 | `luci-app-sqm`（kmod-sched-cake + kmod-ifb）、`kmod-tcp-bbr` |
 | 端口映射 | `luci-app-upnp` + `miniupnpd-nftables` |
@@ -338,8 +414,8 @@ apk add luci-app-statistics collectd-mod-thermal collectd-mod-sensors
 | `luci-app-crontab-wizard` | `luci-mod-system` 自带 `system/crontab` | 系统 → 计划任务，标准界面已有 |
 | `luci-app-footstrap-files` | `luci-app-filemanager` + `luci-app-commands` | 文件编辑 |
 | `luci-app-ap-modem` | `kmod-usb-net-rndis` + `kmod-usb-net-cdc-ncm` + `usb-modeswitch` | 内核层支持 USB 网络共享 |
-| `luci-app-fan` | `kmod-hwmon-pwmfan` | TR3000 无风扇，温控由内核 thermal 处理 |
-| `luci-app-oui` | `luci-app-oui` | 上游同款（厂商图标库） |
+| `luci-app-fan` | —（不替代） | TR3000 无风扇，温控由内核 thermal 处理，`kmod-hwmon-pwmfan` 未选中 |
+| `luci-app-oui` | —（不替代） | 上游 immortalwrt luci / packages feed 里没有此包（25.12.2 索引查无），配置也未选中 |
 | `luci-app-vantage-traffic` | 上游 vantage 仓库自带 1.3.0 | 已启用 |
 | `luci-lib-fs` / `my-default-settings` | — | kwrt 自建库/默认设置，不替代 |
 

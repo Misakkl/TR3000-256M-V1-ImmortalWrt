@@ -104,14 +104,43 @@ jobs:
           - **FIXED_MTDPARTS**: 1（固定分区表）
           - **编译时间**: $(date +"%Y-%m-%d %H:%M:%S")
 
-          ### 刷入方法（务必先备份原厂固件）
+          ### 刷入方法
+
+          > ⚠️ **刷错会变砖。刷之前必须备份 BL2 和 FIP 分区。**
+
+          **前置条件**：设备上必须已经有一个 ImmortalWrt/OpenWrt 系统
+          （从原厂固件出发，需先刷 Cudy 官方过渡固件，再刷一个本仓库固件）。
+          原厂固件下没有 ssh/mtd，无法直接刷 U-Boot。
+
           \`\`\`bash
-          # 在已有 OpenWrt/ImmortalWrt 系统上，或使用原厂救砖工具
-          mtd write fip-*.bin FIP
+          # 1) 上传两个文件（注意是包括 bl2 在内的两个）
+          scp bl2-*.bin fip-*.bin root@10.10.14.1:/tmp/
+          ssh root@10.10.14.1
+
+          # 2) 先确认分区名，应能看到 BL2 和 FIP
+          cat /proc/mtd
+
+          # 3) 解锁 MTD 写入（本仓库固件已内置 kmod-mtd-rw）
+          insmod mtd-rw i_want_a_brick=1
+
+          # 4) 两个分区都要写，顺序：先 BL2 再 FIP
+          mtd write /tmp/bl2-*.bin BL2
+          mtd write /tmp/fip-*.bin FIP
+
+          # 5) 校验写入
+          mtd verify /tmp/bl2-*.bin BL2
+          mtd verify /tmp/fip-*.bin FIP
+          reboot
           \`\`\`
 
-          或使用 mtk_uboot 刷写工具通过串口/TFTP 写入。
-          刷入后断电按住 reset 上电，浏览器打开 http://192.168.1.1 进入 U-Boot Web 恢复界面。
+          **刷完后进 U-Boot Web**：断电 → 网线接 **LAN 口** →
+          按住 reset 不放 → 上电 → 白灯闪几下转红灯后松手 →
+          电脑设静态 IP \`192.168.1.2/24\` → 浏览器开 **http://192.168.1.1**
+
+          > U-Boot 的 192.168.1.1 是 bootloader 自带地址，与本固件的 10.10.14.1 无关。
+
+          \`bl2-*.bin\` 与 \`fip-*.bin\` 是两个独立文件（fip 里**不含** bl2），
+          必须都刷。只刷 fip 会因 BL2 版本不匹配而无法启动。
           EOF
 
       - name: 📤 Upload to Release

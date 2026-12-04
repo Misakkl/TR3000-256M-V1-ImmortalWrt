@@ -31,8 +31,17 @@ on:
         required: false
         type: boolean
         default: false
+      force:
+        description: '强制编译（忽略「上游未更新」检测）'
+        required: false
+        type: boolean
+        default: false
   repository_dispatch:
     types: [ "Build Firmware" ]
+  schedule:
+    # 每周六 02:00（北京时间）= 周五 18:00 UTC
+    # 上游有更新才编译，没更新会自动跳过以节省额度
+    - cron: '0 18 * * 5'
 
 env:
   REPO_URL: ${{ github.event.inputs.repo || 'https://github.com/immortalwrt/immortalwrt' }}
@@ -49,8 +58,112 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
+  # ------------------------------------------------------------------
+  # 先判断上游有没有新提交，没有就不编，省 Actions 额度
+  # ------------------------------------------------------------------
+  check:
+    name: 🔍 检查上游更新
+    runs-on: ubuntu-22.04
+    outputs:
+      skip: ${{ steps.detect.outputs.skip }}
+      commit: ${{ steps.detect.outputs.commit }}
+    steps:
+      - name: 🔎 比对上游 commit
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SRC_URL: ${{ github.event.inputs.repo || 'https://github.com/immortalwrt/immortalwrt' }}
+          SRC_BRANCH: ${{ github.event.inputs.branch || 'openwrt-25.12' }}
+        run: |
+          set -o pipefail
+
+          # 解析上游分支最新 commit
+          SHA=$(git ls-remote "$SRC_URL" "refs/heads/$SRC_BRANCH" 2>/dev/null | cut -f1)
+          if [ -z "$SHA" ]; then
+            echo "::warning::无法获取上游 commit，按需要编译处理（fail-open）"
+            echo "skip=false" >> $GITHUB_OUTPUT
+            echo "commit=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          echo "上游最新 commit: $SHA"
+          echo "commit=$SHA" >> $GITHUB_OUTPUT
+
+          # 手动触发且勾了 force → 无条件编译
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] \
+             && [ "${{ github.event.inputs.force }}" = "true" ]; then
+            echo "已勾选强制编译，跳过变更检测"
+            echo "skip=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # 手动触发且指定了 commit → 只要该 commit 没编过就编
+          REQ_COMMIT="${{ github.event.inputs.commit }}"
+          if [ -n "$REQ_COMMIT" ]; then
+            SHA="$REQ_COMMIT"
+            echo "使用指定 commit: $SHA"
+            echo "commit=$SHA" >> $GITHUB_OUTPUT
+          fi
+
+          # 只查固件类 Release（tag 以 ImmortalWrt- 开头），不含 U-Boot
+          BODIES=$(gh api "repos/${{ github.repository }}/releases?per_page=50" \
+                     -q '.[] | select(.tag_name | startswith("ImmortalWrt-")) | .body' \
+                     2>/dev/null || echo "")
+
+          if printf '%s' "$BODIES" | grep -qF "$SHA"; then
+            echo "已编译过 $SHA，跳过本次编译"
+            echo "skip=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # 历史 Release 里还没有任何 commit 记录（本逻辑上线前的老 Release）
+          # 此时退化为按时间判断：上游 commit 时间晚于最近一次固件 Release 才编译
+          OLD_COUNT=$(printf '%s' "$BODIES" | grep -cE '[0-9a-f]{40}' || true)
+          if [ "${OLD_COUNT:-0}" -eq 0 ]; then
+            LAST_REL=$(gh api "repos/${{ github.repository }}/releases?per_page=20" \
+                         -q '[.[] | select(.tag_name | startswith("ImmortalWrt-"))][0].published_at' \
+                         2>/dev/null || echo "")
+            echo "历史 Release 未记录 commit，退化为时间判断"
+            echo "最近固件 Release 时间: ${LAST_REL:-无}"
+            if [ -n "$LAST_REL" ]; then
+              # 上游该 commit 的时间
+              # 从 SRC_URL 解析 owner/repo，不写死仓库名
+              # 兼容 https / ssh / 尾斜杠 / .git 后缀 / 带点的仓库名
+              TMP_URL=$(printf '%s' "$SRC_URL" | sed -E 's#^[^@]+@[^:]+:#https://github.com/#')
+              TMP_URL=${TMP_URL%/}
+              TMP_URL=${TMP_URL%.git}
+              SRC_SLUG=$(printf '%s' "$TMP_URL" | awk -F/ '{ if (NF>=2) print $(NF-1)"/"$NF }')
+              echo "解析到上游仓库: ${SRC_SLUG:-解析失败}"
+              SHA_DATE=""
+              if [ -n "$SRC_SLUG" ]; then
+                SHA_DATE=$(gh api "repos/$SRC_SLUG/commits/$SHA" -q '.commit.committer.date' 2>/dev/null || echo "")
+              fi
+              echo "上游 commit 时间: ${SHA_DATE:-未知}"
+              if [ -n "$SHA_DATE" ] && [[ "$SHA_DATE" < "$LAST_REL" ]]; then
+                echo "上游未晚于上次编译（$SHA_DATE < $LAST_REL），跳过"
+                echo "skip=true" >> $GITHUB_OUTPUT
+                exit 0
+              fi
+            fi
+          fi
+
+          echo "上游有新提交，开始编译"
+          echo "skip=false" >> $GITHUB_OUTPUT
+
+      - name: 📋 结论
+        run: |
+          echo "事件类型: ${{ github.event_name }}"
+          echo "上游 commit: ${{ steps.detect.outputs.commit }}"
+          if [ "${{ steps.detect.outputs.skip }}" = "true" ]; then
+            echo "✅ 上游无变化，跳过编译"
+          else
+            echo "🔨 需要编译"
+          fi
+
+  # ------------------------------------------------------------------
   build:
     name: 🔨 ImmortalWrt / TR3000 256MB
+    needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
       - name: 🙌 Checkout
@@ -83,6 +196,9 @@ jobs:
             cd openwrt && git checkout ${REPO_COMMIT}
           fi
           ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+          # 记录实际使用的 commit，写进 Release 正文供下次比对
+          git -C /workdir/openwrt rev-parse HEAD > $GITHUB_WORKSPACE/actual_commit.txt
+          echo "实际编译 commit: $(cat $GITHUB_WORKSPACE/actual_commit.txt)"
 
       - name: 🧠 预装 llvm-bpf（省掉从源码编 LLVM 的数小时）
         run: |
@@ -207,6 +323,7 @@ jobs:
           ## 📦 ImmortalWrt for Cudy TR3000 256MB v1
 
           - **分支**: \`$REPO_BRANCH\`
+          - **源码 commit**: \`$(cat $GITHUB_WORKSPACE/actual_commit.txt 2>/dev/null || echo unknown)\`
           - **设备**: Cudy TR3000 (256MB v1)
           - **主题**: luci-theme-vantage
           - **编译时间**: $(date +"%Y-%m-%d %H:%M:%S")
